@@ -4,7 +4,8 @@
   "defaultModel": "hy4-flash-free",
   "packages": [
     "npm:pi-vim",
-    "npm:pi-questions"
+    "npm:pi-questions",
+    "npm:@mipsel64/pi-remote-control"
   ],
   "hideThinkingBlock": false
 }
