@@ -163,7 +163,182 @@ function stripHeredocs(command: string): string {
 	return out.join("\n");
 }
 
-/** Extract explicit path-looking strings from a shell command. */
+type Word = { value: string; quoted: boolean };
+type Segment = { raw: string; words: Word[]; redirects: string[] };
+
+/**
+ * Quote-aware split of a shell command into simple-command segments. Splits on
+ * unquoted ; | & newline ( ) and backticks (so subshells / command substitutions
+ * become their own segments). Output redirect targets are collected separately;
+ * input redirects, here-strings and fd duplications are dropped.
+ */
+function parseShell(command: string): Segment[] {
+	const segments: Segment[] = [];
+	let raw = "";
+	let words: Word[] = [];
+	let redirects: string[] = [];
+	let word: Word | undefined;
+	// What the next completed word is: a normal word, an output redirect target, or skipped.
+	let pending: "word" | "redirect" | "skip" = "word";
+
+	const endWord = () => {
+		if (!word) return;
+		if (pending === "redirect") redirects.push(word.value);
+		else if (pending === "word") words.push(word);
+		pending = "word";
+		word = undefined;
+	};
+	const endSegment = () => {
+		endWord();
+		pending = "word";
+		if (words.length || redirects.length) segments.push({ raw: raw.trim(), words, redirects });
+		raw = "";
+		words = [];
+		redirects = [];
+	};
+	const append = (text: string, quoted = false) => {
+		word ??= { value: "", quoted: false };
+		word.value += text;
+		if (quoted) word.quoted = true;
+	};
+
+	for (let i = 0; i < command.length; i++) {
+		const c = command[i];
+		if (c === "'") {
+			const end = command.indexOf("'", i + 1);
+			const stop = end === -1 ? command.length : end;
+			append(command.slice(i + 1, stop), true);
+			raw += command.slice(i, stop + 1);
+			i = stop;
+			continue;
+		}
+		if (c === '"') {
+			let j = i + 1;
+			let value = "";
+			while (j < command.length && command[j] !== '"') {
+				if (command[j] === "\\" && j + 1 < command.length) {
+					const next = command[j + 1];
+					value += '$`"\\\n'.includes(next) ? next : `\\${next}`;
+					j += 2;
+				} else value += command[j++];
+			}
+			append(value, true);
+			raw += command.slice(i, j + 1);
+			i = j;
+			continue;
+		}
+		if (c === "\\") {
+			if (command[i + 1] !== "\n") append(command[i + 1] ?? "", true);
+			raw += command.slice(i, i + 2);
+			i++;
+			continue;
+		}
+		if (c === ">") {
+			// `2>file`: a purely numeric word directly before > is an fd, not an argument.
+			if (word && !word.quoted && /^\d+$/.test(word.value)) word = undefined;
+			else endWord();
+			let j = i + 1;
+			if (command[j] === ">" || command[j] === "|") j++;
+			if (command[j] === "&") {
+				j++;
+				pending = "skip"; // >&2 fd duplication
+			} else pending = "redirect";
+			raw += command.slice(i, j);
+			i = j - 1;
+			continue;
+		}
+		if (c === "<") {
+			endWord();
+			let j = i + 1;
+			while (command[j] === "<" || command[j] === "-") j++;
+			if (command[j] === "&") j++;
+			pending = "skip"; // input / here-string / heredoc delimiter
+			raw += command.slice(i, j);
+			i = j - 1;
+			continue;
+		}
+		if (c === "&" && command[i + 1] === ">") {
+			endWord();
+			let j = i + 2;
+			if (command[j] === ">") j++;
+			pending = "redirect";
+			raw += command.slice(i, j);
+			i = j - 1;
+			continue;
+		}
+		if (c === "$" && command[i + 1] === "(") {
+			endSegment();
+			i++;
+			continue;
+		}
+		if (";|&\n()`".includes(c)) {
+			endSegment();
+			continue;
+		}
+		if (/\s/.test(c)) {
+			endWord();
+			raw += c;
+			continue;
+		}
+		if (c === "#" && !word && /(^|\s)$/.test(raw)) {
+			// Comment to end of line.
+			const end = command.indexOf("\n", i);
+			i = (end === -1 ? command.length : end) - 1;
+			continue;
+		}
+		append(c);
+		raw += c;
+	}
+	endSegment();
+	return segments;
+}
+
+const pathStart = /^(?:\.{1,2}(?:\/|$)|~\/|\$HOME\/|\$\{HOME\}\/|\/)/;
+
+function looksLikePath(value: string): boolean {
+	return pathStart.test(value) && !value.includes("://") && !value.startsWith("//") && !isSafeDevice(value);
+}
+
+function normalizeHome(value: string): string {
+	return value.replace(/^\$\{?HOME\}?\//, "~/");
+}
+
+/** Path-looking arguments of a parsed command (excluding sed/perl expressions). */
+function argumentPaths(name: string | undefined, args: Word[]): string[] {
+	const found: string[] = [];
+	const isEditor = name === "sed" || name === "perl";
+	let scriptSeen = false;
+	for (let i = 0; i < args.length; i++) {
+		const value = args[i].value;
+		if (isEditor) {
+			// macOS `sed -i ''`: empty backup suffix.
+			if (value === "-i" && args[i + 1]?.value === "") {
+				i++;
+				continue;
+			}
+			// -e EXPR / -pe EXPR / -f SCRIPT: expression or read-only script file.
+			if (/^-[A-Za-z]*[ef]$/.test(value)) {
+				i++;
+				scriptSeen = true;
+				continue;
+			}
+			if (value.startsWith("-")) continue;
+			if (!scriptSeen) {
+				scriptSeen = true; // first operand is the expression
+				continue;
+			}
+		}
+		if (looksLikePath(value)) found.push(normalizeHome(value));
+		else {
+			// --output=/path, of=/path
+			const eq = value.indexOf("=");
+			if (eq !== -1 && looksLikePath(value.slice(eq + 1))) found.push(normalizeHome(value.slice(eq + 1)));
+		}
+	}
+	return found;
+}
+
+/** Extract explicit path-looking strings from a shell command (used for inline scripts). */
 function candidatePaths(command: string): string[] {
 	const found = new Set<string>();
 	const pattern = /(?:^|[\s"'>,=(:])((?:\.{1,2}(?:\/|$)|~\/|\$HOME\/|\/)[^\s"'`,;()]*)/g;
@@ -187,26 +362,32 @@ const scriptCommands = new Set([
 
 const commandPrefixes = new Set(["sudo", "env", "command", "exec", "time", "nice"]);
 
-function firstCommandToken(segment: string): string | undefined {
-	const words = segment.trim().split(/\s+/);
+/** Index of the command word, skipping prefixes like sudo/env and VAR=value assignments. */
+function commandIndex(words: Word[]): number {
 	let index = 0;
-	while (words[index] && commandPrefixes.has(words[index].toLowerCase())) index++;
-	while (words[index] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[index])) index++;
-	return words[index];
+	while (words[index] && commandPrefixes.has(words[index].value.toLowerCase())) index++;
+	while (words[index] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[index].value)) index++;
+	return index;
 }
 
-function firstCommand(segment: string): string | undefined {
-	const word = firstCommandToken(segment);
+function commandName(word: Word | undefined): string | undefined {
 	if (!word) return undefined;
-	const name = word.replace(/^[(`'"]+|[)`'"]+$/g, "").toLowerCase();
+	const name = word.value.toLowerCase();
 	return name.split("/").pop() || name;
 }
 
-function commandIsMutating(command: string | undefined, segment: string): boolean {
+const gitMutating = /^(?:clean|reset|checkout|restore|apply|merge|rebase|stash|commit|add|rm|mv|push|pull|fetch|clone|init)$/i;
+
+function commandIsMutating(command: string | undefined, args: Word[]): boolean {
 	if (!command || !mutatingCommands.has(command)) return false;
-	if (command === "sed" || command === "perl") return /(?:^|\s)-[^\s]*i\b/.test(segment);
+	if (command === "sed" || command === "perl") return args.some((a) => /^-[^-\s]*i/.test(a.value));
 	if (command === "git") {
-		return /^git\s+(?:clean|reset|checkout|restore|apply|merge|rebase|stash|commit|add|rm|mv|push|pull|fetch|clone|init)\b/i.test(segment);
+		for (let i = 0; i < args.length; i++) {
+			const value = args[i].value;
+			if (/^(?:-C|-c|--git-dir|--work-tree|--namespace)$/.test(value)) i++;
+			else if (!value.startsWith("-")) return gitMutating.test(value);
+		}
+		return false;
 	}
 	return true;
 }
@@ -233,42 +414,44 @@ function bashOutsideTargets(cwd: string, command: string): string[] {
 	// (e.g. `cat > /etc/x <<EOF`) is still checked below.
 	const shell = stripHeredocs(command);
 
-	for (const rawSegment of shell.split(/&&|\|\||[|;\n]/)) {
-		const segment = rawSegment.trim();
-		if (!segment) continue;
-
-		const name = firstCommand(segment);
-		const words = segment.split(/\s+/).map((word) => word.replace(/^['"]|['"]$/g, ""));
+	for (const segment of parseShell(shell)) {
+		const index = commandIndex(segment.words);
+		const name = commandName(segment.words[index]);
+		// The executable itself (possibly a full path like /usr/bin/sed) is not an operand.
+		const args = segment.words.slice(index + 1);
+		const redirects = segment.redirects.filter((path) => !isSafeDevice(path)).map(normalizeHome);
 
 		if (name === "cd") {
-			const target = words.slice(1).find((word) => !word.startsWith("-"));
-			if (target) effectiveCwd = expandPath(effectiveCwd, target);
+			const target = args.find((word) => !word.value.startsWith("-"));
+			if (target) effectiveCwd = expandPath(effectiveCwd, normalizeHome(target.value));
 			continue;
 		}
 
-		const hasOutputRedirect = /(?:^|[\s;|&])(\d+\s*)?(?:>>?>?|&>)\s*(?!<)/.test(segment);
-		if (!hasOutputRedirect && !commandIsMutating(name, segment)) continue;
-		if (!hasWriteHint(name, segment)) continue;
+		for (const path of redirects) if (isOutsideFrom(cwd, effectiveCwd, path)) targets.add(expandPath(effectiveCwd, path));
+
+		if (!commandIsMutating(name, args)) continue;
+		if (!hasWriteHint(name, segment.raw)) continue;
 
 		if (name === "cp" || name === "install" || name === "mv") {
 			// Only the final argument can create or modify a file outside the
 			// workspace; earlier arguments are read-only sources.
-			const args = words.slice(words.findIndex((word) => word === name) + 1).filter((word) => !word.startsWith("-"));
-			const destination = args.at(-1);
-			if (destination && isOutsideFrom(cwd, effectiveCwd, destination)) targets.add(expandPath(effectiveCwd, destination));
+			const destination = args.filter((word) => !word.value.startsWith("-")).at(-1)?.value;
+			if (destination && isOutsideFrom(cwd, effectiveCwd, normalizeHome(destination))) {
+				targets.add(expandPath(effectiveCwd, normalizeHome(destination)));
+			}
 			continue;
 		}
 
-		// The executable itself may be invoked by its full path (e.g.
-		// /usr/bin/sed). That path is not a file operand and must not be
-		// mistaken for a target outside the workspace.
-		const commandToken = firstCommandToken(segment)?.replace(/^['"]|['"]$/g, "");
-		const paths = candidatePaths(segment).filter((path) => path !== commandToken);
+		// Inline scripts (python -c "open('/x','w')") hide paths inside a quoted
+		// argument, so scan their text; otherwise only whole arguments count.
+		const paths = scriptCommands.has(name!)
+			? candidatePaths(args.map((a) => a.value).join(" "))
+			: argumentPaths(name, args);
 		for (const path of paths) if (isOutsideFrom(cwd, effectiveCwd, path)) targets.add(expandPath(effectiveCwd, path));
 
 		// A mutating command with no explicit path operates in effectiveCwd.
 		// If that directory is outside the workspace, the operation is outside.
-		if (paths.length === 0 && isOutside(cwd, effectiveCwd)) targets.add(effectiveCwd);
+		if (paths.length === 0 && redirects.length === 0 && isOutside(cwd, effectiveCwd)) targets.add(effectiveCwd);
 	}
 	return [...targets];
 }
