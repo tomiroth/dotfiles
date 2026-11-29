@@ -1,7 +1,4 @@
 {
-    "lastChangelogVersion": "1.6.0",
-    "defaultProvider": "opencode-go",
-    "defaultModel": "hy4-flash-free",
     "packages": [
         "npm:pi-vim",
         "npm:pi-questions",

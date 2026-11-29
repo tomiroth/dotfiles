@@ -8,6 +8,26 @@ mkdir -p ~/.pi/agent
 cd ~/dotfiles && stow --dotfiles .
 #+end_src
 
+* pi: machine-local model settings
+Pi writes =defaultProvider=, =defaultModel= and =lastChangelogVersion= into
+=settings.json= whenever you pick a model with =/model= or update Pi. Because
+=~/.pi/agent/settings.json= is symlinked into this repo, a git clean filter
+(declared in =.gitattributes=) strips those keys before the file is staged.
+Each machine keeps its own default model locally; =packages= and other settings
+are still tracked normally.
+
+The filter definition lives in git config, which isn't part of the repo, so run
+this once per clone (it requires =jq=):
+#+begin_src bash
+cd ~/dotfiles
+git config filter.pi-settings.clean "jq --indent 4 'del(.defaultProvider, .defaultModel, .lastChangelogVersion)'"
+git config filter.pi-settings.smudge cat
+git config filter.pi-settings.required true
+#+end_src
+
+If a pull changes =settings.json=, git rewrites the file and the local model
+keys are lost; pick the model again with =/model= and Pi saves it back.
+
 * quick-claude
 A wrapper to launch ~claude~ in a popup that always resumes the same "quick"
 session. Source of truth lives in =dot-local/bin/quick-claude= and is symlinked
