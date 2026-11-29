@@ -4,7 +4,13 @@
   "defaultModel": "hy4-flash-free",
   "packages": [
     "npm:pi-vim",
-    "npm:pi-questions"
+    "npm:pi-questions",
+    "npm:pi-subagents",
+    "npm:pi-web-access"
   ],
-  "hideThinkingBlock": false
+  "hideThinkingBlock": false,
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.90.0",
+    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0"
+  }
 }
