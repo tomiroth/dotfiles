@@ -1,11 +1,17 @@
 {
-  "lastChangelogVersion": "1.6.0",
-  "defaultProvider": "opencode-go",
-  "defaultModel": "hy4-flash-free",
-  "packages": [
-    "npm:pi-vim",
-    "npm:pi-questions",
-    "npm:@mipsel64/pi-remote-control"
-  ],
-  "hideThinkingBlock": false
+    "lastChangelogVersion": "1.6.0",
+    "defaultProvider": "opencode-go",
+    "defaultModel": "hy4-flash-free",
+    "packages": [
+        "npm:pi-vim",
+        "npm:pi-questions",
+        "npm:@mipsel64/pi-remote-control",
+        "npm:pi-subagents",
+        "npm:pi-web-access"
+    ],
+    "hideThinkingBlock": false,
+    "extensionChangelogVersions": {
+        "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.90.0",
+        "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0"
+    }
 }
