@@ -28,10 +28,26 @@ sudo pacman -S --needed neovim tmux stow zoxide go npm glow valgrind \
   tree-sitter-cli openbsd-netcat composer packer keyd flatpak docker \
   brave-bin obsidian signal-desktop prettier ranger
 
+# Install additional applications and CLI tools used on this machine.
+sudo pacman -S --needed btop calibre docker-compose jellyfin-server \
+  jellyfin-web lazydocker mangohud micro moonlight-qt opencode remmina \
+  rex ripgrep tailscale tree vlc vlc-plugins-all ventoy-bin
+
 # Install AUR packages via paru (CachyOS default AUR helper).
 paru -S --needed sesh-bin llm prettierd unixbench nordvpn-bin \
-  desktopify-lite zsa-keymapp-bin
+  desktopify-lite zsa-keymapp-bin cliamp cyanrip-git google-chrome \
+  lastpass-cli
 
+# Install user-managed CLIs using their official installers when absent.
+if [ ! -x "$HOME/.pi/agent/bin/pi" ]; then
+  curl -fsSL https://pi.dev/install.sh | sh
+fi
+if [ ! -x "$HOME/.local/bin/claude" ]; then
+  curl -fsSL https://claude.ai/install.sh | bash
+fi
+if ! command -v ctty >/dev/null 2>&1; then
+  curl -fsSL https://raw.githubusercontent.com/zsuroy/ctty/master/install/unix.sh | bash
+fi
 
 # Enable services.
 sudo systemctl enable --now keyd.service nordvpnd.service
@@ -71,10 +87,15 @@ sudo systemctl restart keyd 2>/dev/null || true
 # Install Go tools.
 go install github.com/a-h/templ@latest
 go install github.com/air-verse/air@latest
+go install github.com/blacktop/go-termimg/cmd/gallery@latest
+go install github.com/blacktop/go-termimg/cmd/imgcat@latest
 
 # Install Flatpak apps.
-flatpak install -y flathub com.google.Chrome \
-  io.github.thetumultuousunicornofdarkness.cpu-x org.telegram.desktop
+flatpak install -y flathub \
+  io.github.thetumultuousunicornofdarkness.cpu-x \
+  org.telegram.desktop \
+  com.ktechpit.whatsie \
+  io.github.recol.dlss-updater
 
 if $ENABLE_VM; then
   # KVM + libvirt desktop virtualization (see cachy-os.md).
