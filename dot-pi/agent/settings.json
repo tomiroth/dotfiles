@@ -7,6 +7,9 @@
         "npm:pi-web-access"
     ],
     "hideThinkingBlock": false,
+    "notices": {
+        "cacheMisses": true
+    },
     "extensionChangelogVersions": {
         "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.90.0",
         "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0"
