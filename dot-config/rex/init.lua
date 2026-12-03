@@ -380,6 +380,24 @@ local function running_vim(block_id)
   return false
 end
 
+-- Focus through the server, not a pane.focus client action: the latter needs
+-- Remote Control and an unambiguous app client, which is a problem for Rex
+-- sessions viewed from another machine.
+local function focus_direction(ctx, direction)
+  if not ctx.session_id then
+    rex.client.queue("pane.focus", { direction = direction })
+    return
+  end
+  if ctx.block_id then
+    rex.session.focus_block{ session_id = ctx.session_id, block_id = ctx.block_id }
+  end
+  rex.session.focus_direction{
+    session_id = ctx.session_id,
+    direction = direction,
+    wrap = false,
+  }
+end
+
 rex.action{
   name = "navigate",
   title = "Navigate Pane (vim-aware)",
@@ -389,7 +407,7 @@ rex.action{
     if running_vim(ctx.block_id) then
       rex.client.queue("pane.send_key", { key = args.key })
     else
-      rex.client.queue("pane.focus", { direction = args.direction })
+      focus_direction(ctx, args.direction)
     end
   end,
 }
