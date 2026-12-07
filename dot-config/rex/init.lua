@@ -192,20 +192,37 @@ rex.action{
 rex.bind("ctrl+b>u", "claude_usage_popup")
 
 rex.action{
-  name = "claude_commit_popup",
-  title = "Commit Staged Files with Claude (popup)",
-  category = "Claude",
+  name = "pi_commit_popup",
+  title = "Commit Staged Files with Pi (popup)",
+  category = "Pi",
   run = function(ctx)
-    return popup(ctx, { "claude", "--permission-mode", "manual", "--model", "haiku",
-      "commit staged files" })
+    return popup(ctx, { "pi", "/skill:commit-staged" })
   end,
 }
-rex.bind("ctrl+b>shift+s", "claude_commit_popup")
+rex.bind("ctrl+b>shift+s", "pi_commit_popup")
 
--- ctrl+b R : pick from the running agents (pi, claude, codex, ...) across all
--- sessions and jump to the one chosen. Uses Rex's built-in picker (jk/enter).
+-- ctrl+b A : pick from the running agents (pi, claude, codex, ...) across all
+-- sessions and jump to the one chosen. Rex has no built-in picker, so the list
+-- opens in fzf in a popup, which calls agent_jump with the chosen pane.
 local agent_names = { pi = true, claude = true, codex = true, gemini = true,
   opencode = true, aider = true, amp = true }
+
+local function jump_to_block(session_id, block_id)
+  pcall(rex.call, "session.attach", { session_id = session_id })
+  pcall(rex.call, "session.focus_block", { session_id = session_id, block_id = block_id })
+  rex.client.queue("session.select", { session_id = session_id })
+end
+
+rex.action{
+  name = "agent_jump",
+  title = "Jump to Agent Pane",
+  category = "Agent",
+  args = { session_id = "string", block_id = "string" },
+  run = function(ctx, args)
+    track(ctx)
+    jump_to_block(args.session_id, args.block_id)
+  end,
+}
 
 rex.action{
   name = "agents_popup",
@@ -213,9 +230,14 @@ rex.action{
   category = "Agent",
   run = function(ctx)
     local items = {}
-    local lookup = {}
+    -- Sort order: agents waiting for a response (blocked on a prompt, then
+    -- done/error/idle), then working, then unknown. Within each state: the
+    -- current session first, then sessions in list order; newest status first.
+    local state_rank = { blocked = 0, done = 1, error = 1, idle = 1, working = 2, running = 3 }
     local sessions = (rex.call("session.list") or {}).sessions or {}
-    for _, s in ipairs(sessions) do
+    for session_index, s in ipairs(sessions) do
+      -- Lua calls only reach sessions this stream is attached to.
+      pcall(rex.call, "session.attach", { session_id = s.session_id })
       local view = rex.session.view{ session_id = s.session_id }
       if view then
         for _, win in ipairs(view.windows or {}) do
@@ -223,12 +245,12 @@ rex.action{
             for _, block in ipairs(layer.blocks or {}) do
               if block.creator_name == "com.superlogical.terminal" then
                 local status = rex.block.call("com.superlogical.terminal", "program_status",
-                  { block_id = block.block_id })
+                  { block_id = block.block_id, session_id = s.session_id })
                 local records = (status and status.records) or {}
                 local foreground_agent
                 if #records == 0 then
                   local proc = rex.block.call("com.superlogical.terminal", "process",
-                    { block_id = block.block_id })
+                    { block_id = block.block_id, session_id = s.session_id })
                   local fg = proc and proc.foreground
                   local base = fg and (fg.argv0 or fg.name)
                   base = base and base:match("([^/]+)$")
@@ -246,13 +268,19 @@ rex.action{
                   local agent = rec.app or rec.effective_app or foreground_agent or "agent"
                   local state = rec.state or "running"
                   local proc = rex.block.call("com.superlogical.terminal", "process",
-                    { block_id = block.block_id })
+                    { block_id = block.block_id, session_id = s.session_id })
                   local cwd = (proc and proc.foreground and proc.foreground.cwd) or ""
-                  local label = string.format("%s | %s (%s) | %s",
-                    s.label or s.session_id, agent, state, cwd)
-                  local composite = s.session_id .. "|" .. block.block_id .. "|" .. label
-                  table.insert(items, { id = composite })
-                  lookup[composite] = { session_id = s.session_id, block_id = block.block_id }
+                  local t = rex.block.call("com.superlogical.terminal", "title",
+                    { block_id = block.block_id, session_id = s.session_id })
+                  local title = ((t and t.title) or ""):gsub("%s+", " ")
+                  table.insert(items, {
+                    rank = state_rank[state] or 3,
+                    session = (s.session_id == ctx.session_id) and 0 or session_index,
+                    at = rec.updated_at or "",
+                    line = string.format("%s\t%s\t%s%s | %s (%s) | %s | %s",
+                      s.session_id, block.block_id, state == "blocked" and "! " or "  ",
+                      s.label or s.session_id, agent, state, title, cwd),
+                  })
                 end
               end
             end
@@ -266,33 +294,72 @@ rex.action{
       rex.log("warn", "no running agents found")
       return
     end
+    table.sort(items, function(a, b)
+      if a.rank ~= b.rank then return a.rank < b.rank end
+      if a.session ~= b.session then return a.session < b.session end
+      return a.at > b.at
+    end)
 
-    local choice = rex.ui.pick{ title = "Running agents", items = items }
-    local selected
-    if type(choice) == "table" then
-      if type(choice.ids) == "table" and choice.ids[1] then
-        selected = choice.ids[1]
-      elseif type(choice.id) == "string" then
-        selected = choice.id
-      elseif type(choice.text) == "string" then
-        selected = choice.text
-      end
-    elseif type(choice) == "string" then
-      selected = choice
-    end
-    if not selected then return end
-
-    local sid, bid = selected:match("^([^|]+)|([^|]+)|")
-    if not sid or not bid then return end
-
-    local oka, erra = pcall(rex.call, "session.attach", { session_id = sid })
-    rex.log("info", "agents_popup: attach " .. tostring(oka) .. " " .. tostring(erra))
-    local okf, errf = pcall(rex.call, "session.focus_block", { session_id = sid, block_id = bid })
-    rex.log("info", "agents_popup: focus " .. tostring(okf) .. " " .. tostring(errf))
-    rex.client.queue("session.select", { session_id = sid })
+    -- Each line is "session<TAB>block<TAB>label"; fzf shows only the label.
+    local script = [[
+line=$(printf '%s\n' "$@" | fzf --delimiter='\t' --with-nth=3.. --prompt='agent> ' --reverse) || exit 0
+IFS=$'\t' read -r sid bid _ <<< "$line"
+rex do agent_jump session_id="$sid" block_id="$bid"
+]]
+    local command = { "/bin/bash", "-c", script, "agents" }
+    for _, item in ipairs(items) do table.insert(command, item.line) end
+    return popup(ctx, command)
   end,
 }
-rex.bind("ctrl+b>shift+r", "agents_popup")
+rex.bind("ctrl+b>shift+a", "agents_popup")
+
+-- ctrl+b a : jump to the agent that most recently stopped working (done or
+-- waiting for input), across all sessions. Status records persist, so an agent
+-- is skipped once visited until its status changes again; repeated presses
+-- walk back through the remaining ones, newest first.
+local agent_seen = {} -- block_id -> updated_at when we last visited it
+
+rex.action{
+  name = "next_attention_agent",
+  title = "Jump to Agent Needing Attention",
+  category = "Agent",
+  run = function(ctx)
+    track(ctx)
+    local best
+    local sessions = (rex.call("session.list") or {}).sessions or {}
+    for _, s in ipairs(sessions) do
+      pcall(rex.call, "session.attach", { session_id = s.session_id })
+      local view = rex.session.view{ session_id = s.session_id }
+      for _, win in ipairs((view and view.windows) or {}) do
+        for _, layer in ipairs(win.layers or {}) do
+          for _, block in ipairs(layer.blocks or {}) do
+            if block.creator_name == "com.superlogical.terminal" then
+              local status = rex.block.call("com.superlogical.terminal", "program_status",
+                { block_id = block.block_id, session_id = s.session_id })
+              for _, rec in ipairs((status and status.records) or {}) do
+                local at = rec.updated_at or ""
+                if block.block_id == ctx.block_id then
+                  agent_seen[block.block_id] = at
+                elseif rec.state ~= "working" and agent_seen[block.block_id] ~= at
+                    and (not best or at > best.at) then
+                  best = { session_id = s.session_id, block_id = block.block_id, at = at }
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+
+    if not best then
+      rex.log("info", "next_attention_agent: no agents need attention")
+      return
+    end
+    agent_seen[best.block_id] = best.at
+    jump_to_block(best.session_id, best.block_id)
+  end,
+}
+rex.bind("ctrl+b>a", "next_attention_agent")
 
 -- ctrl+b [ : tmux-style copy mode, using Rex's built-in vim-style copy mode.
 -- h/j/k/l move, / and ? search scrollback, v/V/C-v select, y yanks, Esc/q exits.
