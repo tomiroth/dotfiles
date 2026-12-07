@@ -35,7 +35,7 @@
   ───────────────────────────────────────────────────────────────────────────
   C-b [                  Copy mode: h/j/k/l move, / ? search, n/N repeat,
                          v/V/C-v select, y yank, Esc/q exit
-  C-b y                  Copy visible code block / link (number + Enter)
+  C-b y                  Numbered popup: digit copies code / opens link
                          (or filter the list; Esc cancels)
   C-b u                  Claude Code usage
   C-b S                  Pi: commit staged files (commit-staged skill)

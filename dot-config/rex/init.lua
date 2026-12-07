@@ -130,10 +130,10 @@ end
 -- reaches Claude, less, nvim, etc.) everywhere else.
 local esc_popup_layers = {}
 
-local function popup(ctx, command)
+local function popup(ctx, command, bounds)
   local result = rex.session.new_layer{
     session_id = ctx.session_id,
-    bounds = { 0.15, 0.15, 0.7, 0.7 },
+    bounds = bounds or { 0.15, 0.15, 0.7, 0.7 },
     focus = true,
     layout = rex.layout.block{
       flavor = "com.superlogical.terminal.shell",
@@ -361,95 +361,135 @@ rex.action{
 }
 rex.bind("ctrl+b>a", "next_attention_agent")
 
--- ctrl+b y : find code blocks and links on the visible screen, pick one in
--- the command palette, and copy it through OSC 52. No input goes to the pane.
-local copy_region_parser = require("copy_region_parser")
-local copy_region_clipboard = require("copy_region_clipboard")
+-- ctrl+b y : a popup numbers the code blocks and links on screen, newest
+-- first. Press a digit to copy that code block or open that link in the
+-- browser; any other key closes it. Actions run on this Mac even for remote
+-- sessions, so pbcopy and open are local.
+local copy_region = require("copy_region")
+local TERMINAL = "com.superlogical.terminal"
+
+-- The pane's text with soft wraps joined, reading at most the last 256 KiB.
+-- format "vt" keeps colours as escape codes, one line per text line.
+local function pane_text(block_id, format)
+  local limit = 262144
+  local r, err = rex.block.call(TERMINAL, "format",
+    { block_id = block_id, format = format or "text", trim = true, unwrap = true, max_bytes = limit })
+  if not (r and r.id) then return r and r.content, err end
+  local parts, offset = {}, math.max(0, r.total - limit)
+  while offset < r.total do
+    local b, berr = rex.block.call(TERMINAL, "blob_read",
+      { block_id = block_id, id = r.id, offset = offset, max_bytes = limit })
+    if not (b and b.data and #b.data > 0) then return nil, berr or "empty blob_read" end
+    parts[#parts + 1] = b.data
+    offset = offset + #b.data
+    if b.eof then break end
+  end
+  return table.concat(parts)
+end
+
+-- Run the first command that exists and succeeds (macOS first, then Linux).
+local function run_first(commands, stdin)
+  for _, argv in ipairs(commands) do
+    local r = rex.exec(argv, { stdin = stdin, timeout = 5 })
+    if r and r.ok then return true end
+  end
+  return false
+end
+
+local copy_choices = {} -- what the last ctrl+b y popup listed
+
+-- Drop n leading columns (the shared indent) from a coloured line, keeping
+-- the escape codes among them so the colours still apply.
+local function strip_columns(line, n)
+  local kept, i = {}, 1
+  while n > 0 and i <= #line do
+    local esc = line:match("^\27%[[%d;:?]*%a", i)
+    if esc then kept[#kept + 1] = esc; i = i + #esc else n, i = n - 1, i + 1 end
+  end
+  return table.concat(kept) .. line:sub(i)
+end
+
+-- A code item's lines as shown in the pane, coloured when vt lines exist.
+local function snippet(c, vt_lines, max)
+  local out = {}
+  for k = 0, math.min(c.count, max) - 1 do
+    local line = vt_lines and vt_lines[#vt_lines - c.from_end + k]
+    out[#out + 1] = line and strip_columns(line, c.indent)
+      or (c.text:match("^" .. ("[^\n]*\n"):rep(k) .. "([^\n]*)") or "")
+  end
+  if c.count > max then out[#out + 1] = ("\27[2m… %d more lines\27[0m"):format(c.count - max) end
+  return out
+end
 
 rex.action{
   name = "copy_region",
-  title = "Copy Visible Code Block or Link",
+  title = "Copy Code Block or Open Link on Screen",
   category = "Pane",
   run = function(ctx)
-    if not ctx.session_id or not ctx.block_id then
-      return { status = "no_terminal", context = ctx }
-    end
-    local size, size_err = rex.block.call("com.superlogical.terminal", "size", {
-      block_id = ctx.block_id,
-    })
-    if not size then
-      rex.log("warn", "copy_region: terminal size: " .. tostring(size_err))
-      return { status = "size_failed", error = size_err }
-    end
-    local captured, capture_err = rex.block.call("com.superlogical.terminal", "format", {
-      block_id = ctx.block_id,
-      format = "text",
-      trim = false,
-      unwrap = false,
-    })
-    if not captured then
-      rex.log("warn", "copy_region: terminal capture: " .. tostring(capture_err))
-      return { status = "capture_failed", error = capture_err }
-    end
+    if not ctx.block_id then return end
+    local text, err = pane_text(ctx.block_id)
+    if not text then return rex.log("warn", "copy_region: " .. tostring(err)) end
+    local size = rex.block.call(TERMINAL, "size", { block_id = ctx.block_id })
+    copy_choices = { unpack(copy_region.parse(text, size and size.rows), 1, 9) }
 
-    local candidates = copy_region_parser.parse(captured.content, size.rows, size.columns)
-    local items = {}
-    for i, candidate in ipairs(candidates) do
-      local label
-      if candidate.kind == "code" then
-        label = candidate.language and ("Code (" .. candidate.language .. ")") or "Code"
+    -- Each item is a numbered header; code shows its first lines underneath,
+    -- indented and in the pane's colours.
+    local vt_lines
+    for _, c in ipairs(copy_choices) do
+      if c.kind == "code" then
+        local vt = pane_text(ctx.block_id, "vt")
+        if vt then
+          vt_lines = {}
+          for line in (vt .. "\n"):gmatch("(.-)\r?\n") do vt_lines[#vt_lines + 1] = line end
+        end
+        break
+      end
+    end
+    local menu = {}
+    for i, c in ipairs(copy_choices) do
+      local number = ("\27[1;33m%d\27[0m  "):format(i)
+      if c.kind == "link" then
+        menu[#menu + 1] = number .. "\27[4;34m" .. c.preview .. "\27[0m"
       else
-        label = "Link"
+        menu[#menu + 1] = number .. ("\27[2m%s, %d line%s\27[0m"):format(
+          c.lang or "code", c.count, c.count == 1 and "" or "s")
+        for _, line in ipairs(snippet(c, vt_lines, 8)) do
+          menu[#menu + 1] = "   " .. line .. "\27[0m"
+        end
+        -- A gap after code; the footer already has one before it.
+        if i < #copy_choices then menu[#menu + 1] = "" end
       end
-      items[i] = {
-        id = tostring(i),
-        title = string.format("[%d]  %s", i, label),
-        subtitle = candidate.preview,
-        icon = candidate.kind == "code" and "code" or "link",
-      }
     end
+    if #menu == 0 then menu[1] = "No code blocks or links on screen." end
 
-    local chosen, why, detail = rex.ui.pick{
-      title = #items > 0 and "Copy visible code block or link" or "No visible code blocks or links",
-      placeholder = "Number or text to copy",
-      items = items,
-    }
-    if chosen == nil then
-      if why ~= "cancelled" then
-        rex.log("warn", "copy_region: picker: " .. tostring(why) .. " " .. tostring(detail or ""))
-      end
-      return { status = why, detail = detail, candidates = #items }
-    end
-    local candidate = candidates[tonumber(chosen)]
-    if not candidate then return { status = "bad_choice", choice = chosen } end
-    local ok, helper = copy_region_clipboard.copy(ctx.session_id, candidate.text)
-    if not ok then
-      rex.log("warn", "copy_region: clipboard: " .. tostring(helper))
-      return { status = "clipboard_failed", error = helper }
-    end
-    return { status = "copied", kind = candidate.kind, helper_block = helper }
+    -- Line wrap off (cut long lines). One keypress: a digit picks, any other
+    -- key closes the popup.
+    local script = [[
+printf '\033[?7l'; printf '%s\n' "$@"; printf '\n\033[2m1-9 copy/open, other key closes\033[0m'
+read -rsn1 k; case $k in [1-9]) rex do copy_region_pick n="$k" >/dev/null ;; esac
+]]
+    local height = math.min(0.9, (#menu + 4) / ((size and size.rows) or 40))
+    return popup(ctx, { "/bin/bash", "-c", script, "copy_region", unpack(menu) },
+      { 0.325, 0.2, 0.35, math.max(0.15, height) })
   end,
 }
--- A named action binding is resolved by the app's own server, so it is not
--- available for sessions on this remote server. A function binding is forwarded
--- here instead. rex.ui.pick cannot run in a key function, so start the action
--- through the CLI and return immediately; the detached CLI waits for the pick.
-rex.bind("ctrl+b>y", function(ctx)
-  if not ctx.session_id or not ctx.block_id then return false end
-  local argv = { "rex" }
-  for _, arg in ipairs({
-    "do", "copy_region", "-s", ctx.session_id, "-b", ctx.block_id, "--json",
-  }) do
-    argv[#argv + 1] = arg
-  end
-  local handle, err = rex.exec.start(argv, {
-    detach = true, stdout = false, stderr = false,
-  })
-  if not handle then
-    rex.log("warn", "copy_region key: " .. tostring(err))
-  end
-  return true
-end)
+
+rex.action{
+  name = "copy_region_pick",
+  title = "Copy Code Block or Open Link (by number)",
+  category = "Pane",
+  args = { n = "integer" },
+  run = function(_, args)
+    local c = copy_choices[args.n]
+    if not c then return end
+    if c.kind == "link" then
+      return { opened = run_first({ { "/usr/bin/open", c.text }, { "xdg-open", c.text } }) }
+    end
+    return { copied = run_first({ { "/usr/bin/pbcopy" }, { "wl-copy" },
+      { "xclip", "-selection", "clipboard" } }, c.text) }
+  end,
+}
+rex.bind("ctrl+b>y", "copy_region")
 
 -- ctrl+b [ : tmux-style copy mode, using Rex's built-in vim-style copy mode.
 -- h/j/k/l move, / and ? search scrollback, v/V/C-v select, y yanks, Esc/q exits.
