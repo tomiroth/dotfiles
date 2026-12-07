@@ -361,6 +361,96 @@ rex.action{
 }
 rex.bind("ctrl+b>a", "next_attention_agent")
 
+-- ctrl+b y : find code blocks and links on the visible screen, pick one in
+-- the command palette, and copy it through OSC 52. No input goes to the pane.
+local copy_region_parser = require("copy_region_parser")
+local copy_region_clipboard = require("copy_region_clipboard")
+
+rex.action{
+  name = "copy_region",
+  title = "Copy Visible Code Block or Link",
+  category = "Pane",
+  run = function(ctx)
+    if not ctx.session_id or not ctx.block_id then
+      return { status = "no_terminal", context = ctx }
+    end
+    local size, size_err = rex.block.call("com.superlogical.terminal", "size", {
+      block_id = ctx.block_id,
+    })
+    if not size then
+      rex.log("warn", "copy_region: terminal size: " .. tostring(size_err))
+      return { status = "size_failed", error = size_err }
+    end
+    local captured, capture_err = rex.block.call("com.superlogical.terminal", "format", {
+      block_id = ctx.block_id,
+      format = "text",
+      trim = false,
+      unwrap = false,
+    })
+    if not captured then
+      rex.log("warn", "copy_region: terminal capture: " .. tostring(capture_err))
+      return { status = "capture_failed", error = capture_err }
+    end
+
+    local candidates = copy_region_parser.parse(captured.content, size.rows, size.columns)
+    local items = {}
+    for i, candidate in ipairs(candidates) do
+      local label
+      if candidate.kind == "code" then
+        label = candidate.language and ("Code (" .. candidate.language .. ")") or "Code"
+      else
+        label = "Link"
+      end
+      items[i] = {
+        id = tostring(i),
+        title = string.format("[%d]  %s", i, label),
+        subtitle = candidate.preview,
+        icon = candidate.kind == "code" and "code" or "link",
+      }
+    end
+
+    local chosen, why, detail = rex.ui.pick{
+      title = #items > 0 and "Copy visible code block or link" or "No visible code blocks or links",
+      placeholder = "Number or text to copy",
+      items = items,
+    }
+    if chosen == nil then
+      if why ~= "cancelled" then
+        rex.log("warn", "copy_region: picker: " .. tostring(why) .. " " .. tostring(detail or ""))
+      end
+      return { status = why, detail = detail, candidates = #items }
+    end
+    local candidate = candidates[tonumber(chosen)]
+    if not candidate then return { status = "bad_choice", choice = chosen } end
+    local ok, helper = copy_region_clipboard.copy(ctx.session_id, candidate.text)
+    if not ok then
+      rex.log("warn", "copy_region: clipboard: " .. tostring(helper))
+      return { status = "clipboard_failed", error = helper }
+    end
+    return { status = "copied", kind = candidate.kind, helper_block = helper }
+  end,
+}
+-- A named action binding is resolved by the app's own server, so it is not
+-- available for sessions on this remote server. A function binding is forwarded
+-- here instead. rex.ui.pick cannot run in a key function, so start the action
+-- through the CLI and return immediately; the detached CLI waits for the pick.
+rex.bind("ctrl+b>y", function(ctx)
+  if not ctx.session_id or not ctx.block_id then return false end
+  local argv = { "rex" }
+  for _, arg in ipairs({
+    "do", "copy_region", "-s", ctx.session_id, "-b", ctx.block_id, "--json",
+  }) do
+    argv[#argv + 1] = arg
+  end
+  local handle, err = rex.exec.start(argv, {
+    detach = true, stdout = false, stderr = false,
+  })
+  if not handle then
+    rex.log("warn", "copy_region key: " .. tostring(err))
+  end
+  return true
+end)
+
 -- ctrl+b [ : tmux-style copy mode, using Rex's built-in vim-style copy mode.
 -- h/j/k/l move, / and ? search scrollback, v/V/C-v select, y yanks, Esc/q exits.
 -- The nvim scrollback popup below remains available from the command palette.
