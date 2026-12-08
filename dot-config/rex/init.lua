@@ -623,6 +623,20 @@ rex.bind("alt+shift+g", "pane.split", { direction = "right" })
 rex.bind("alt+h", "pane.split", { direction = "left" })
 rex.bind("alt+x", "pane.close")
 
+-- Escape closes a pane whose own program is glow, such as the nvim <leader>mg
+-- preview float (~/.config/nvim/after/plugin/rex_glow.lua). Glow started from
+-- a shell isn't the pane's own program, so Escape reaches it as usual. Every
+-- other pane gets Escape untouched: returning false passes the key on.
+rex.bind("escape", function(ctx)
+  if not ctx.block_id then return false end
+  local p = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
+  local child = p and p.child
+  local base = child and (child.name or child.argv0 or ""):match("([^/]+)$")
+  if base ~= "glow" then return false end
+  rex.call("block.close", { session_id = ctx.session_id, block_id = ctx.block_id })
+  return true
+end)
+
 -- Ghostty (~/.config/ghostty/config)
 rex.bind("ctrl+shift+cmd+j", "client.font.increase")
 rex.bind("ctrl+shift+cmd+k", "client.font.decrease")
