@@ -51,14 +51,29 @@ $(awk "$awk_prog" "$1")
 GLOW_EOF
 ]=]
 
--- An existing file for a path written on a line: relative to nvim's cwd,
--- then to the buffer's directory.
+-- The directory the current buffer is "in": netrw's curdir, then the buffer
+-- name if it is itself a directory, else the buffer file's parent directory.
+local function buf_dir()
+  if vim.b.netrw_curdir and vim.b.netrw_curdir ~= "" then
+    return vim.b.netrw_curdir
+  end
+  local name = vim.api.nvim_buf_get_name(0)
+  if vim.fn.isdirectory(name) == 1 then return name:gsub("/$", "") end
+  return vim.fn.expand("%:p:h")
+end
+
+-- An existing file for a path written on a line. For absolute paths, checks
+-- as-is. For relative paths, tries: (1) the buffer's directory / netrw curdir,
+-- (2) relative to cwd, so that paths like docs/x.md work from project root.
 local function resolve(path)
   path = vim.fn.expand(path)
-  local candidates = { path }
-  if not path:match("^/") then
-    table.insert(candidates, vim.fn.expand("%:p:h") .. "/" .. path)
+  if path:match("^/") then
+    return vim.fn.filereadable(path) == 1 and vim.fn.fnamemodify(path, ":p") or nil
   end
+  local candidates = {
+    buf_dir() .. "/" .. path,  -- netrw dir or buffer's own directory
+    path,                       -- relative to cwd
+  }
   for _, p in ipairs(candidates) do
     if vim.fn.filereadable(p) == 1 then return vim.fn.fnamemodify(p, ":p") end
   end
