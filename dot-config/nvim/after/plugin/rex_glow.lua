@@ -37,6 +37,20 @@ local function width_fraction()
   return math.min(1, WIDTH_PX / window_px)
 end
 
+-- Runs in the float as: sh -c GLOW_SCRIPT glow FILE. Glow always hides YAML
+-- front matter, so turn it into a ```yaml block first and pipe that in on
+-- stdin, keeping `exec glow` as the pane's own program (the Rex Escape-to-close
+-- binding looks for that). Wraps at the float's width, read in the pane at
+-- startup. Pager mode (-p, via less), because glow 3's TUI (-t) ignores -w.
+local GLOW_SCRIPT = [=[
+awk_prog='NR==1 && /^---[[:space:]]*$/ { print "```yaml"; fm=1; next }
+fm && /^(---|\.\.\.)[[:space:]]*$/ { print "```"; fm=0; next }
+{ print }'
+exec "$0" -p -w "$(tput cols)" - <<GLOW_EOF
+$(awk "$awk_prog" "$1")
+GLOW_EOF
+]=]
+
 -- An existing file for a path written on a line: relative to nvim's cwd,
 -- then to the buffer's directory.
 local function resolve(path)
@@ -99,9 +113,7 @@ vim.keymap.set("n", "<leader>mg", function()
         flavor = "com.superlogical.terminal.shell",
         label = "glow " .. vim.fn.fnamemodify(file, ":t"),
         options = {
-          -- Wrap to the float's own width, read inside the pane at startup.
-          -- Pager mode (-p, via less), because glow 3's TUI (-t) ignores -w.
-          command = { "/bin/sh", "-c", 'exec "$0" -p -w "$(tput cols)" "$1"', glow, file },
+          command = { "/bin/sh", "-c", GLOW_SCRIPT, glow, file },
           cwd = vim.fn.fnamemodify(file, ":h"),
         },
       },
