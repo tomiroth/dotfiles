@@ -1,7 +1,7 @@
 -- Migrated from tmux, Ghostty and Alacritty.
 
 -- tmux (~/.tmux.conf), prefix ctrl+b
-rex.bind("ctrl+b>ctrl+b", "pane.send_key", { key = "ctrl+b" })
+rex.bind("ctrl+b>ctrl+b", "pane.send_key", { key = "ctrl+b" }) -- cheat: rare; send ⌃b to the program
 rex.bind("ctrl+b>r", "client.config.reload")
 rex.bind("ctrl+b>h", "pane.focus", { direction = "left" })
 rex.bind("ctrl+b>k", "pane.focus", { direction = "up" })
@@ -91,7 +91,7 @@ rex.action{
   end,
 }
 
-rex.bind("ctrl+b>p", "last_session")
+rex.bind("ctrl+b>p", "last_session") -- cheat: last session
 rex.bind("ctrl+b>s", "tracked_switch", { action = "session.switch" })
 rex.bind("ctrl+b>shift+9", "tracked_switch", { action = "session.previous" }) -- (
 rex.bind("ctrl+b>shift+0", "tracked_switch", { action = "session.next" })     -- )
@@ -113,7 +113,7 @@ rex.action{
       { value = tab_bar_hidden and "hidden" or "always_show" })
   end,
 }
-rex.bind("ctrl+b>b", "toggle_tab_bar")
+rex.bind("ctrl+b>b", "toggle_tab_bar") -- cheat: hide / show tab bar
 
 -- Popups, like tmux display-popup: a floating pane in the current pane's
 -- directory that closes when its program exits.
@@ -189,7 +189,7 @@ rex.action{
   category = "Claude",
   run = function(ctx) return popup(ctx, { "claude", "/usage" }) end,
 }
-rex.bind("ctrl+b>u", "claude_usage_popup")
+rex.bind("ctrl+b>u", "claude_usage_popup") -- cheat: Agents: Claude Code usage
 
 rex.action{
   name = "pi_commit_popup",
@@ -199,7 +199,7 @@ rex.action{
     return popup(ctx, { "pi", "/skill:commit-staged" })
   end,
 }
-rex.bind("ctrl+b>shift+s", "pi_commit_popup")
+rex.bind("ctrl+b>shift+s", "pi_commit_popup") -- cheat: Agents: commit staged files with pi
 
 -- ctrl+b A : pick from the running agents (pi, claude, codex, ...) across all
 -- sessions and jump to the one chosen. Rex has no built-in picker, so the list
@@ -311,7 +311,7 @@ rex do agent_jump session_id="$sid" block_id="$bid"
     return popup(ctx, command)
   end,
 }
-rex.bind("ctrl+b>shift+a", "agents_popup")
+rex.bind("ctrl+b>shift+a", "agents_popup") -- cheat: pick a running agent
 
 -- ctrl+b a : jump to the agent that most recently stopped working (done or
 -- waiting for input), across all sessions. Status records persist, so an agent
@@ -359,7 +359,7 @@ rex.action{
     jump_to_block(best.session_id, best.block_id)
   end,
 }
-rex.bind("ctrl+b>a", "next_attention_agent")
+rex.bind("ctrl+b>a", "next_attention_agent") -- cheat: next agent needing you
 
 -- ctrl+b y : a popup numbers the code blocks and links on screen, newest
 -- first. Press a digit to copy that code block or open that link in the
@@ -489,7 +489,7 @@ rex.action{
       { "xclip", "-selection", "clipboard" } }, c.text) }
   end,
 }
-rex.bind("ctrl+b>y", "copy_region")
+rex.bind("ctrl+b>y", "copy_region") -- cheat: Copy: copy code / open link on screen
 
 -- ctrl+b [ : tmux-style copy mode, using Rex's built-in vim-style copy mode.
 -- h/j/k/l move, / and ? search scrollback, v/V/C-v select, y yanks, Esc/q exits.
@@ -548,18 +548,48 @@ rex.action{
 }
 rex.bind("ctrl+b>[", "pane.copy_mode.enter")
 
--- ctrl+b ? shows the hand-written cheat sheet in a popup (q closes it).
--- Keep ~/.config/rex/cheatsheet.txt in step with the bindings in this file.
--- For the raw, always-current list run: rex keymap
+-- ctrl+b ? shows a cheat sheet of the bindings in this file, detected from
+-- `rex keymap` (~/.config/rex/cheatsheet.py, like tmux-cheatsheet). The
+-- script first works out the popup's size, so it opens already fitted to the
+-- sheet. m shows the rarer keys, any other key closes.
+-- Describe a key yourself by ending its rex.bind line with "-- cheat: ..."
+-- (see the top of cheatsheet.py).
 rex.action{
   name = "keybinds_popup",
   title = "Keybind Cheat Sheet (popup)",
   category = "Help",
   run = function(ctx)
-    return popup(ctx, { "less", "-R", "-S", os.getenv("HOME") .. "/.config/rex/cheatsheet.txt" })
+    -- macOS's own python3 starts fastest; fall back to whatever is on PATH,
+    -- and to the raw keymap if Python can't run at all.
+    local script = [[
+p=/usr/bin/python3; [ -x "$p" ] || p=python3
+"$p" -S "$0" $1 || { rex keymap | less -R; }
+]]
+    local sheet = os.getenv("HOME") .. "/.config/rex/cheatsheet.py"
+    local python = "/usr/bin/python3"
+
+    -- The window's size in cells, from the focused pane's size and its share
+    -- of the window (2 rows for the floating layer's frame, as the script
+    -- assumes). Then ask the script where a layer that fits the sheet goes.
+    local bounds, fitted = { 0.04, 0.04, 0.92, 0.92 }, false
+    local size = ctx.block_id and rex.block.call(TERMINAL, "size", { block_id = ctx.block_id })
+    local rect = ctx.block_id and pane_rect(ctx.session_id, ctx.block_id)
+    if size and size.columns and rect and rect[3] > 0 and rect[4] > 0 then
+      local window = string.format("%dx%d", math.floor(size.columns / rect[3]),
+        math.floor((size.rows + 2) / rect[4]))
+      local r = rex.exec({ python, "-S", sheet, "--bounds", window }, { timeout = 5 })
+      local x, y, w, h = ((r and r.ok and r.stdout) or ""):match(
+        "%[([%d.]+),%s*([%d.]+),%s*([%d.]+),%s*([%d.]+)%]")
+      if x then
+        bounds = { tonumber(x), tonumber(y), tonumber(w), tonumber(h) }
+        fitted = true
+      end
+    end
+    -- --fitted: the popup already has its size, so the script needn't resize it.
+    return popup(ctx, { "/bin/sh", "-c", script, sheet, fitted and "--fitted" or "" }, bounds)
   end,
 }
-rex.bind("ctrl+b>shift+/", "keybinds_popup")
+rex.bind("ctrl+b>shift+/", "keybinds_popup") -- cheat: this cheat sheet
 
 -- ctrl+h/j/k/l move between panes, like vim-tmux-navigator: when the pane is
 -- running (n)vim the key is passed through, and nvim moves between its own
@@ -608,10 +638,10 @@ rex.action{
     end
   end,
 }
-rex.bind("ctrl+h", "navigate", { key = "ctrl+h", direction = "left" })
-rex.bind("ctrl+j", "navigate", { key = "ctrl+j", direction = "down" })
-rex.bind("ctrl+k", "navigate", { key = "ctrl+k", direction = "up" })
-rex.bind("ctrl+l", "navigate", { key = "ctrl+l", direction = "right" })
+rex.bind("ctrl+h", "navigate", { key = "ctrl+h", direction = "left" })  -- cheat: move to pane / vim split
+rex.bind("ctrl+j", "navigate", { key = "ctrl+j", direction = "down" })  -- cheat: move to pane / vim split
+rex.bind("ctrl+k", "navigate", { key = "ctrl+k", direction = "up" })    -- cheat: move to pane / vim split
+rex.bind("ctrl+l", "navigate", { key = "ctrl+l", direction = "right" }) -- cheat: move to pane / vim split
 rex.bind("alt+shift+h", "pane.resize", { amount = 5, direction = "left" })
 rex.bind("alt+shift+l", "pane.resize", { amount = 5, direction = "right" })
 rex.bind("alt+shift+k", "pane.resize", { amount = 5, direction = "up" })
@@ -627,7 +657,7 @@ rex.bind("alt+x", "pane.close")
 -- preview float (~/.config/nvim/after/plugin/rex_glow.lua). Glow started from
 -- a shell isn't the pane's own program, so Escape reaches it as usual. Every
 -- other pane gets Escape untouched: returning false passes the key on.
-rex.bind("escape", function(ctx)
+rex.bind("escape", function(ctx) -- cheat: close popup / glow preview
   if not ctx.block_id then return false end
   local p = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
   local child = p and p.child
@@ -642,7 +672,7 @@ rex.bind("ctrl+shift+cmd+j", "client.font.increase")
 rex.bind("ctrl+shift+cmd+k", "client.font.decrease")
 
 -- Alacritty (~/.config/alacritty/alacritty.toml)
-rex.bind("alt+3", "pane.send_key", { key = "shift+3" })
+rex.bind("alt+3", "pane.send_key", { key = "shift+3" }) -- cheat: rare; type #
 rex.bind("alt+0", "client.font.increase")
 rex.bind("alt+9", "client.font.decrease")
 rex.bind("alt+8", "client.font.reset")
