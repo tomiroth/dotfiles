@@ -1,5 +1,6 @@
 -- Ranger in a Rex pane above (see lua/tom/rex_ranger.lua):
 --   <leader>dd           browse from the current file / directory
+--   <leader>dt           browse the nearest .tasks/ dir
 --   Enter on a folder    in Neogit's status buffer (e.g. an untracked dir)
 -- Outside Rex nothing changes: <leader>dd stays netrw (:Ex) from remap.lua.
 local ranger = require("tom.rex_ranger")
@@ -7,6 +8,13 @@ if not ranger.available then return end
 
 vim.keymap.set("n", "<leader>dd", function() ranger.open() end,
   { silent = true, desc = "Ranger (Rex pane above)" })
+
+-- Nearest .tasks/ dir, searching up from the cwd.
+vim.keymap.set("n", "<leader>dt", function()
+  local dir = vim.fs.find(".tasks", { upward = true, type = "directory", path = vim.fn.getcwd() })[1]
+  if not dir then return vim.notify("no .tasks/ dir found", vim.log.levels.WARN) end
+  ranger.open(dir)
+end, { silent = true, desc = "Ranger in .tasks/" })
 
 -- Neogit binds <cr> to its n_goto_file action when it builds the status
 -- buffer. Wrap that action the first time Neogit loads the module (so startup
