@@ -111,7 +111,7 @@ export NVM_DIR="$HOME/.nvm"
 # Update the version below if you change the nvm default alias.
 [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh" --no-use
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
-export PATH="$NVM_DIR/versions/node/v22.21.0/bin:$PATH"
+export PATH="$NVM_DIR/versions/node/v22.24.0/bin:$PATH"
 
 if [ "$(uname -s)" = "Linux" ]; then
   export PATH="$PATH:/opt/nvim-linux64/bin"
