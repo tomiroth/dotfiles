@@ -14,6 +14,14 @@ vim.api.nvim_set_keymap('i', 'jf', '<Esc>:w<CR>', { noremap = false, silent = tr
 vim.api.nvim_set_keymap('i', 'jj', '<Esc>', { noremap = true, silent = true })
 vim.api.nvim_set_keymap('i', 'jk', '<Esc>', { noremap = true, silent = true })
 
+-- Clear multicursors + search highlight (stands in for the default <C-L>,
+-- which rex_navigator.lua / vim-tmux-navigator take over). gQ restores.
+local mc_ns = vim.api.nvim_create_namespace('nvim.multicursor')
+vim.keymap.set('n', '<Esc>', function()
+  vim.api.nvim_buf_clear_namespace(0, mc_ns, 0, -1)
+  vim.cmd.nohlsearch()
+end, { desc = 'Clear multicursors + search highlight' })
+
 -- Search and replace under word.
 vim.api.nvim_set_keymap('n', '<leader>s', ':%s/\\<<C-r><C-w>\\>//g<Left><Left>', { noremap = true, silent = true, desc = "replace all occurrences of current symbol." })
 
