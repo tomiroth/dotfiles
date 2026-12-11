@@ -128,6 +128,7 @@ source "$HOME/.zplug/repos/romkatv/powerlevel10k/powerlevel10k.zsh-theme"
 # Aliases
 alias ll='ls -lah'
 alias vi='nvim'
+alias yz='yazi'
 # Open Neogit status in a git repo, otherwise the directory listing
 unalias v 2>/dev/null  # drop the old alias on re-source
 function v {
