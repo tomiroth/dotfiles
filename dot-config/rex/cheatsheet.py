@@ -7,6 +7,7 @@ category and given short descriptions. Rex's own built-in Mac shortcuts and
 copy-mode keys are listed too, minus any that init.lua takes over.
 
 Keys:  m  show / hide the rarer keys     j k space  scroll (when it overflows)
+       y  switch between the Rex keys and the Yazi page
        any other key closes the sheet
 
 Describing a key yourself: end its rex.bind line in init.lua with a comment.
@@ -20,7 +21,7 @@ Describing a key yourself: end its rex.bind line in init.lua with a comment.
 "Section:" alone moves it without changing the description. Add "rare" to hide
 it until m is pressed, "everyday" to always show it, "hide" to leave it out.
 
-Testing:  cheatsheet.py --print [--all] [--size 120x40] [--no-color]
+Testing:  cheatsheet.py --print [--all] [--yazi] [--size 120x40] [--no-color]
 Sizing:   cheatsheet.py --bounds 380x110   (window cols x rows -> layer bounds)
 Runs on the Python 3.9 that ships with macOS; uses only the standard library.
 """
@@ -34,7 +35,20 @@ import signal
 import subprocess
 import sys
 
-REX = shutil.which("rex") or "rex"
+def find_rex():
+    """The rex CLI. When init.lua runs this with rex.exec (--bounds), PATH is
+    the bare system one, so look in the usual install places too."""
+    found = shutil.which("rex")
+    if found:
+        return found
+    for path in ("~/.local/bin/rex", "/opt/homebrew/bin/rex", "/usr/local/bin/rex"):
+        path = os.path.expanduser(path)
+        if os.access(path, os.X_OK):
+            return path
+    return "rex"
+
+
+REX = find_rex()
 
 # ── Key names ────────────────────────────────────────────────────────────────
 
@@ -250,6 +264,68 @@ COPY_MODE = [
     (["f", "t"], "jump to / till a char", False),
     (["o"], "other end of selection", False),
     (["shift+d"], "copy to end of line", False),
+]
+
+# The Yazi page (y), from Yazi's default keymap: (section, [(keys, description,
+# everyday)]). Keys use the names above; a sequence like "cc" is shown as is.
+YAZI = [
+    ("Move", [
+        (["h", "j", "k", "l"], "parent / down / up / enter", True),
+        (["gg", "shift+g"], "top / bottom", True),
+        (["shift+h", "shift+l"], "back / forward in history", True),
+        (["z"], "jump to a directory (fzf)", True),
+        (["shift+z"], "jump to a directory (zoxide)", True),
+        (["gh", "gc", "gd"], "home / config / downloads", False),
+        (["g space"], "type a path to cd to", False),
+    ]),
+    ("Select", [
+        (["space"], "select file", True),
+        (["v"], "visual mode (select a range)", True),
+        (["ctrl+a"], "select all", True),
+        (["ctrl+r"], "invert selection", False),
+    ]),
+    ("Files", [
+        (["y", "x", "p"], "copy / cut / paste", True),
+        (["shift+p"], "paste, overwriting", False),
+        (["shift+y", "shift+x"], "cancel copy / cut", False),
+        (["d"], "move to trash", True),
+        (["shift+d"], "delete permanently", True),
+        (["a"], "create (end with / for a dir)", True),
+        (["r"], "rename (many: in $EDITOR)", True),
+        (["-", "_"], "symlink absolute / relative", False),
+    ]),
+    ("Search", [
+        (["f"], "filter as you type", True),
+        (["/", "n", "shift+n"], "find, next / prev match", True),
+        (["s"], "search names (fd)", True),
+        (["shift+s"], "search contents (rg)", True),
+    ]),
+    ("Copy paths", [
+        (["cc"], "full path", True),
+        (["cd"], "directory", True),
+        (["cf"], "filename", True),
+        (["cn"], "name without extension", False),
+    ]),
+    ("View & sort", [
+        (["."], "show / hide hidden files", True),
+        ([",m", ",s", ",n"], "sort: mtime / size / natural (caps reverse)", True),
+        (["mm", "ms", "mp"], "show mtime / size / permissions", False),
+        (["shift+k", "shift+j"], "scroll the preview", True),
+        (["tab"], "file details", False),
+    ]),
+    ("Yazi tabs", [
+        (["t"], "new tab", True),
+        (["1", "2", "3", "4", "5", "6", "7", "8", "9"], "go to tab", True),
+        (["[", "]"], "prev / next tab", True),
+        (["ctrl+c"], "close tab", False),
+    ]),
+    ("Other", [
+        ([";", "shift+;"], "shell command / and wait", True),
+        (["o", "shift+o"], "open / open with…", True),
+        (["w"], "task manager", False),
+        (["~"], "help (search all keys)", True),
+        (["q", "shift+q"], "quit (y: cd there) / don't cd", True),
+    ]),
 ]
 
 SECTION_ORDER = ["Tabs", "Panes", "Sessions", "Copy", "Agents", "View", "Misc"]
@@ -530,6 +606,22 @@ def build_sections(show_all, keymap):
     return result, prefix
 
 
+def build_yazi_sections(show_all):
+    result = []
+    for name, entries in YAZI:
+        rows = [Row(keys, desc, name) for keys, desc, everyday in entries
+                if show_all or everyday]
+        if rows:
+            result.append((name, rows))
+    return result, None
+
+
+def page_sections(page, show_all, keymap):
+    if page == "yazi":
+        return build_yazi_sections(show_all)
+    return build_sections(show_all, keymap)
+
+
 # ── Layout ───────────────────────────────────────────────────────────────────
 
 def color_for(section, extra={}):
@@ -654,7 +746,7 @@ def choose(sections, main_prefix, avail_w, avail_h):
     return plan(sections, 1, main_prefix, max_col_w=max(20, content_w))
 
 
-def render(sections, main_prefix, show_all, width, height, style):
+def render(sections, main_prefix, show_all, width, height, style, page="rex"):
     p = choose(sections, main_prefix, width, height)
     columns = []
     for col, (key_w, col_w) in zip(p["columns"], p["widths"]):
@@ -673,8 +765,13 @@ def render(sections, main_prefix, show_all, width, height, style):
             parts.append(text + " " * pad + (" " * p["gutter"] if c < len(columns) - 1 else ""))
         body.append((" " * MARGIN_X + "".join(parts)).rstrip())
     inner_w = max(p["width"], 40)
-    left = "USING PREFIX " + (show_key(main_prefix) if main_prefix else "(none)")
-    right = "m to show fewer" if show_all else "m to show all"
+    if page == "yazi":
+        left = "YAZI"
+        right = "y back to Rex · "
+    else:
+        left = "USING PREFIX " + (show_key(main_prefix) if main_prefix else "(none)")
+        right = "y Yazi · "
+    right += "m to show fewer" if show_all else "m to show all"
     gap = max(2, inner_w - len(left) - len(right))
     title = " " * MARGIN_X + style(left, "1") + " " * gap + style(right, "2;3")
     return [title, ""], body, inner_w + 2 * MARGIN_X
@@ -734,13 +831,13 @@ def find_layer():
 CHROME_ROWS = 2  # rows a floating layer spends on its own frame
 
 
-def fit_bounds(keymap, show_all, window):
+def fit_bounds(keymap, show_all, window, page="rex"):
     """[x, y, w, h] window fractions for a layer that just holds the sheet,
     centred, given the window's size in cells."""
     win_w, win_h = window
-    sections, prefix = build_sections(show_all, keymap)
+    sections, prefix = page_sections(page, show_all, keymap)
     head, body, width = render(sections, prefix, show_all, int(win_w * 0.94),
-                               int(win_h * 0.92) - CHROME_ROWS, Style(False))
+                               int(win_h * 0.92) - CHROME_ROWS, Style(False), page)
     rows = len(head) + len(body) + 1 + CHROME_ROWS
     w = min(0.96, (width + 2) / win_w)
     h = min(0.94, rows / win_h)
@@ -753,13 +850,14 @@ class Popup:
         self.keymap = keymap
         self.fitted = fitted  # opened at the right size already (--fitted)
         self.show_all = False
+        self.page = "rex"  # or "yazi", switched with y
         self.scroll = 0
         self.style = Style(color=os.environ.get("NO_COLOR") is None)
         self.layer = None  # found on first use, by locate()
         self.window = None
 
     def sections(self):
-        return build_sections(self.show_all, self.keymap)
+        return page_sections(self.page, self.show_all, self.keymap)
 
     def locate(self):
         """Find this popup's layer and the window's size, once, when needed."""
@@ -776,7 +874,7 @@ class Popup:
         """Resize the popup's layer around the sheet, centred in the window."""
         if not self.locate():
             return False
-        bounds = fit_bounds(self.keymap, self.show_all, self.window)
+        bounds = fit_bounds(self.keymap, self.show_all, self.window, self.page)
         session_id, layer_id = self.layer[:2]
         subprocess.run([REX, "api", "call", "session.resize_layer", json.dumps(
             {"session_id": session_id, "layer_id": layer_id, "bounds": bounds})],
@@ -786,7 +884,8 @@ class Popup:
     def draw(self):
         cols, rows = shutil.get_terminal_size()
         sections, prefix = self.sections()
-        head, body, _ = render(sections, prefix, self.show_all, cols, rows, self.style)
+        head, body, _ = render(sections, prefix, self.show_all, cols, rows, self.style,
+                               self.page)
         view_h = max(1, rows - len(head))
         self.max_scroll = max(0, len(body) - view_h)
         self.scroll = max(0, min(self.scroll, self.max_scroll))
@@ -818,8 +917,11 @@ class Popup:
                 if fd not in ready:
                     continue
                 key = os.read(fd, 32)
-                if key in (b"m", b"M"):
-                    self.show_all = not self.show_all
+                if key in (b"m", b"M", b"y", b"Y"):
+                    if key in (b"y", b"Y"):
+                        self.page = "rex" if self.page == "yazi" else "yazi"
+                    else:
+                        self.show_all = not self.show_all
                     self.scroll = 0
                     if self.fit():
                         select.select([wake_r], [], [], 0.25)
@@ -846,9 +948,11 @@ def main(argv):
         if "--size" in args:
             w, h = args[args.index("--size") + 1].split("x")
             size = (int(w), int(h))
-        sections, prefix = build_sections("--all" in args, load_keymap())
+        page = "yazi" if "--yazi" in args else "rex"
+        sections, prefix = page_sections(page, "--all" in args,
+                                         None if page == "yazi" else load_keymap())
         head, body, _ = render(sections, prefix, "--all" in args, size[0], size[1],
-                               Style(color="--no-color" not in args))
+                               Style(color="--no-color" not in args), page)
         print("\n".join(head + body))
         return 0
     if "--bounds" in args:
