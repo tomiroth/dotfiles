@@ -26,22 +26,22 @@ function M.load()
 end
 
 -- Custom function to find directories. Inside Rex, choosing one opens it in
--- ranger (tom.rex_ranger); elsewhere it opens netrw as usual.
+-- yazi (tom.rex_yazi); elsewhere it opens netrw as usual.
 M.find_directories = function(opts)
   M.load()
   opts = opts or {}
-  local ranger = require('tom.rex_ranger')
+  local yazi = require('tom.rex_yazi')
   require('telescope.builtin').find_files(vim.tbl_extend('force', opts, {
     prompt_title = "Search Directories",
     find_command = { 'fd', '--type', 'd' },
     attach_mappings = function(prompt_bufnr)
-      if not ranger.available then return true end
+      if not yazi.available then return true end
       local actions = require('telescope.actions')
       actions.select_default:replace(function()
         local entry = require('telescope.actions.state').get_selected_entry()
         actions.close(prompt_bufnr)
         if entry then
-          ranger.open(entry.path or entry.value)
+          yazi.open(entry.path or entry.value)
         end
       end)
       return true

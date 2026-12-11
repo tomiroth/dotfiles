@@ -1,0 +1,11 @@
+# Additions to yazi's default keymap (prepend = take priority over defaults).
+
+[[mgr.prepend_keymap]]
+on   = [ "g", "s" ]
+# %s = selected items, or the hovered one if nothing is selected (yazi
+# quotes them). Pause afterwards, or yazi redraws over the output.
+run  = '''shell --block 'du -sh %s; printf "\nPress Enter to return"; read _' '''
+desc = "Disk usage of hovered/selected"
+
+[mgr]
+show_hidden = true

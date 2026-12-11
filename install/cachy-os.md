@@ -14,7 +14,7 @@ Sets up a CachyOS machine with Tom's non-default configuration.
 
 1. **Shell** — Sets the login shell to `zsh` (guard; CachyOS already defaults to zsh).
 2. **Terminal** — Installs `ghostty`, sets it as the default terminal in KDE Plasma via `kwriteconfig6`, and links `install/ghostty/linux.ghostty` to `~/.config/ghostty-os/config` for the Linux-only overrides included by the shared Ghostty config.
-3. **Official-repo packages** — `neovim`, `tmux`, `stow`, `zoxide`, `go`, `npm`, `glow`, `valgrind`, `tree-sitter-cli`, `openbsd-netcat`, `composer`, `packer`, `keyd`, `flatpak`, `docker`, `brave-bin`, `obsidian`, `signal-desktop`, `prettier`, `ranger`, `btop`, `calibre`, `docker-compose`, `jellyfin-server`, `jellyfin-web`, `lazydocker`, `mangohud`, `micro`, `moonlight-qt`, `opencode`, `remmina`, `rex`, `ripgrep`, `tailscale`, `tree`, `vlc`, `vlc-plugins-all`, `ventoy-bin`.
+3. **Official-repo packages** — `neovim`, `tmux`, `stow`, `zoxide`, `go`, `npm`, `glow`, `valgrind`, `tree-sitter-cli`, `openbsd-netcat`, `composer`, `packer`, `keyd`, `flatpak`, `docker`, `brave-bin`, `obsidian`, `signal-desktop`, `prettier`, `yazi`, `btop`, `calibre`, `docker-compose`, `jellyfin-server`, `jellyfin-web`, `lazydocker`, `mangohud`, `micro`, `moonlight-qt`, `opencode`, `remmina`, `rex`, `ripgrep`, `tailscale`, `tree`, `vlc`, `vlc-plugins-all`, `ventoy-bin`.
 4. **AUR packages** (via `paru`) — `sesh-bin`, `llm`, `prettierd`, `unixbench`, `nordvpn-bin`, `desktopify-lite`, `zsa-keymapp-bin`, `cliamp`, `cyanrip-git`, `google-chrome`, `lastpass-cli`.
 5. **Managed CLIs** — Installs Pi, Claude Code, and `ctty` from their official installers when absent.
 6. **Services** — Enables `keyd`, `nordvpnd`, and `docker`; adds the user to the `docker` group.

@@ -128,7 +128,15 @@ source "$HOME/.zplug/repos/romkatv/powerlevel10k/powerlevel10k.zsh-theme"
 # Aliases
 alias ll='ls -lah'
 alias vi='nvim'
-alias v='nvim .'
+# Open Neogit status in a git repo, otherwise the directory listing
+unalias v 2>/dev/null  # drop the old alias on re-source
+function v {
+  if git rev-parse --is-inside-work-tree &>/dev/null; then
+    nvim -c 'lua require("tom.telescope").load()' -c 'Neogit kind=replace'
+  else
+    nvim .
+  fi
+}
 #Clear terminal and history
 alias tpurge="clear && printf '\e[3J'"
 

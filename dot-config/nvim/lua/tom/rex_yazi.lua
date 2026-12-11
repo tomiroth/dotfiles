@@ -1,11 +1,11 @@
--- Browse with ranger in a Rex pane split above this nvim pane (30% of its
--- height, at least 150px). Choosing a file (l / Enter) opens it in this nvim
--- and closes the ranger pane; q closes ranger without opening anything.
--- Used by <leader>dd (after/plugin/rex_ranger.lua) and <leader>pd
+-- Browse with yazi in a Rex pane split above this nvim pane (30% of its
+-- height, at least 150px). Opening a file (Enter) opens it in this nvim and
+-- closes the yazi pane; q closes yazi without opening anything.
+-- Used by <leader>dd (after/plugin/rex_yazi.lua) and <leader>pd
 -- (tom.telescope). M.available is false outside Rex.
 local M = { available = vim.env.REX_BLOCK ~= nil and vim.env.REX_BLOCK ~= "" }
 if not M.available then
-  M.open = function() vim.notify("ranger pane needs Rex", vim.log.levels.WARN) end
+  M.open = function() vim.notify("yazi pane needs Rex", vim.log.levels.WARN) end
   return M
 end
 
@@ -18,7 +18,7 @@ local rex = (vim.env.REX_BIN_DIR and vim.env.REX_BIN_DIR ~= "")
 local RATIO = 30      -- percent of this pane's height
 local MIN_HEIGHT_PX = 150
 
--- Percentage of this pane to give ranger, so it is at least MIN_HEIGHT_PX tall.
+-- Percentage of this pane to give yazi, so it is at least MIN_HEIGHT_PX tall.
 local function ratio()
   local r = vim.system({ rex, "block", "call", "-b", REX_BLOCK, "size" },
     { text = true }):wait()
@@ -47,7 +47,8 @@ local function start_args(dir)
   end
   if name ~= "" and vim.fn.filereadable(name) == 1 then
     local file = vim.fn.fnamemodify(name, ":p")
-    return { "--selectfile=" .. file }, vim.fn.fnamemodify(file, ":h")
+    -- yazi opens the file's directory with the file hovered.
+    return { file }, vim.fn.fnamemodify(file, ":h")
   end
   return { vim.fn.getcwd() }, vim.fn.getcwd()
 end
@@ -58,16 +59,16 @@ local function focus_self()
 end
 
 function M.open(dir)
-  if vim.fn.executable("ranger") ~= 1 then
-    return vim.notify("ranger not found", vim.log.levels.ERROR)
+  if vim.fn.executable("yazi") ~= 1 then
+    return vim.notify("yazi not found", vim.log.levels.ERROR)
   end
 
   local choice = vim.fn.tempname()
   local args, cwd = start_args(dir)
   local cmd = {
     rex, "split", "-b", REX_BLOCK, "--split=above",
-    "--label", "ranger", "-c", cwd, "--json",
-    "--", "ranger", "--choosefile=" .. choice,
+    "--label", "yazi", "-c", cwd, "--json",
+    "--", "yazi", "--chooser-file=" .. choice,
   }
   vim.list_extend(cmd, args)
   local pct = ratio()
@@ -99,7 +100,7 @@ function M.open(dir)
         direction = "vertical", before_block_id = id,
         after_block_id = REX_BLOCK, ratio = pct / 100,
       }) })
-    -- Returns once ranger exits (and its pane closes).
+    -- Returns once yazi exits (and its pane closes).
     vim.system({ rex, "wait", id }, { text = true }, finish)
   end)
 end

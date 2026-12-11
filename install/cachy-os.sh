@@ -26,7 +26,7 @@ ln -sfn "$repo_root/install/ghostty/linux.ghostty" "$HOME/.config/ghostty-os/con
 # Install terminal and dev packages from the official repos.
 sudo pacman -S --needed neovim tmux stow zoxide go npm glow valgrind \
   tree-sitter-cli openbsd-netcat composer packer keyd flatpak docker \
-  brave-bin obsidian signal-desktop prettier ranger
+  brave-bin obsidian signal-desktop prettier yazi
 
 # Install additional applications and CLI tools used on this machine.
 sudo pacman -S --needed btop calibre docker-compose jellyfin-server \
