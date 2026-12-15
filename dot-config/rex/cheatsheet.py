@@ -309,6 +309,7 @@ YAZI = [
     ("View & sort", [
         (["."], "show / hide hidden files", True),
         ([",m", ",s", ",n"], "sort: mtime / size / natural (caps reverse)", True),
+        ([",b", ",e", ",a", ",r"], "sort: created / ext / a-z / random", False),
         (["mm", "ms", "mp"], "show mtime / size / permissions", False),
         (["shift+k", "shift+j"], "scroll the preview", True),
         (["tab"], "file details", False),
@@ -319,9 +320,15 @@ YAZI = [
         (["[", "]"], "prev / next tab", True),
         (["ctrl+c"], "close tab", False),
     ]),
+    ("In ; shell commands", [
+        (["%h"], "hovered file", True),
+        (["%s"], "selected files (or hovered)", True),
+        (["%s1", "%s2"], "first / second selected", False),
+    ]),
     ("Other", [
         ([";", "shift+;"], "shell command / and wait", True),
         (["o", "shift+o"], "open / open with…", True),
+        (["o"], "on an archive: extract here (7zz)", True),
         (["w"], "task manager", False),
         (["~"], "help (search all keys)", True),
         (["q", "shift+q"], "quit (y: cd there) / don't cd", True),
