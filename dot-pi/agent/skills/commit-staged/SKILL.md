@@ -18,9 +18,11 @@ If nothing is staged, stop and tell the user that there is nothing to commit. Do
 
 ## 2. Draft the commit message
 
+Keep the message short. Most commits need only a subject line; the diff already shows the details.
+
 - One imperative subject line, ideally 72 characters or fewer, with no trailing period.
 - Follow the style of recent commits in this repository; do not invent Conventional Commits prefixes unless the repository uses them.
-- Add a blank line and short bullet points for the "what" and "why" only when the change needs explaining.
+- Add a body only when the change needs explaining, usually the "why". Keep it to a blank line and a few brief bullet points. Don't list every file or restate the diff.
 - If the user supplied wording (as arguments to `/skill:commit-staged` or in their request), base the draft on it.
 
 ## 3. Ask for approval — mandatory gate
