@@ -7,7 +7,7 @@ end
 
 vim.keymap.set('n', '<leader>pf', pick('find_files'), { desc = "Find Files" })
 vim.keymap.set('n', '<C-f>', pick('find_files'), { desc = "Find Files" })
-vim.keymap.set('n', '<leader>ps', pick('live_grep'), { desc = "Grep Files" })
+vim.keymap.set('n', '<leader>ps', function() require('tom.telescope').multigrep() end, { desc = "Grep Files" })
 vim.keymap.set('n', '<leader>pg', pick('git_files'), { desc = "Git Files" })
 vim.keymap.set('n', '<leader>pb', pick('buffers'), { desc = "Buffers" })
 vim.keymap.set('n', '<C-b>', pick('buffers'), { desc = "Buffers" })

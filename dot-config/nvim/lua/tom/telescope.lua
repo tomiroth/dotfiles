@@ -49,11 +49,71 @@ M.find_directories = function(opts)
   }))
 end
 
--- Custom function to grep file contents (via ripgrep) in the current file's directory
-M.live_grep_current_dir = function(opts)
+-- Live grep with extra arguments after a double space:
+--   "foo  --test"        -> grep foo, excluding any dir named `test`
+--   "foo  *.lua"         -> grep foo, only in files matching *.lua
+--   "foo  --test *.lua"  -> both
+local function parse_extra_args(extra)
+  local args = {}
+  for token in extra:gmatch('%S+') do
+    local dir = token:match('^%-%-(.+)$')
+    if dir then
+      table.insert(args, '-g')
+      table.insert(args, '!**/' .. dir .. '/**')
+    else
+      table.insert(args, '-g')
+      table.insert(args, token)
+    end
+  end
+  return args
+end
+
+M.multigrep = function(opts)
   M.load()
   opts = opts or {}
-  require('telescope.builtin').live_grep(vim.tbl_extend('force', opts, {
+  opts.cwd = opts.cwd or vim.uv.cwd()
+
+  local pickers = require('telescope.pickers')
+  local finders = require('telescope.finders')
+  local make_entry = require('telescope.make_entry')
+  local sorters = require('telescope.sorters')
+  local conf = require('telescope.config').values
+
+  local finder = finders.new_async_job({
+    command_generator = function(prompt)
+      if not prompt or prompt == '' then
+        return nil
+      end
+      local search, extra = prompt:match('^(.-)  (.*)$')
+      search = search or prompt
+
+      local cmd = {
+        'rg', '--color=never', '--no-heading', '--with-filename',
+        '--line-number', '--column', '--smart-case',
+      }
+      if extra then
+        vim.list_extend(cmd, parse_extra_args(extra))
+      end
+      vim.list_extend(cmd, { '-e', search })
+      return cmd
+    end,
+    entry_maker = make_entry.gen_from_vimgrep(opts),
+    cwd = opts.cwd,
+  })
+
+  pickers.new(opts, {
+    prompt_title = opts.prompt_title or 'Live Grep (args after double space)',
+    debounce = 100,
+    finder = finder,
+    previewer = conf.grep_previewer(opts),
+    sorter = sorters.empty(),
+  }):find()
+end
+
+-- Custom function to grep file contents (via ripgrep) in the current file's directory
+M.live_grep_current_dir = function(opts)
+  opts = opts or {}
+  M.multigrep(vim.tbl_extend('force', opts, {
     prompt_title = "Live Grep (Current Dir)",
     cwd = vim.fn.expand("%:p:h"),
   }))
