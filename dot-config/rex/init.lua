@@ -8,6 +8,52 @@ rex.bind("ctrl+b>k", "pane.focus", { direction = "up" })
 rex.bind("ctrl+b>l", "pane.focus", { direction = "right" })
 rex.bind("ctrl+b>j", "pane.focus", { direction = "down" })
 rex.bind("ctrl+b>z", "pane.zoom")
+
+-- ctrl+b { / } : like tmux swap-pane -U / -D. Swap the current pane with the
+-- previous / next pane in the tab's tiled layout (wrapping); focus follows it.
+local function tiled_order(session_id, block_id)
+  local view = rex.session.view{ session_id = session_id }
+  if not view then return nil end
+  for _, win in ipairs(view.windows or {}) do
+    for _, layer in ipairs(win.layers or {}) do
+      if layer.kind == "tiled" then
+        local order, found = {}, nil
+        local function walk(node)
+          if type(node) ~= "table" then return end
+          if node.block_id then
+            order[#order + 1] = node.block_id
+            if node.block_id == block_id then found = #order end
+          elseif node.split then
+            walk(node.split.before)
+            walk(node.split.after)
+          end
+        end
+        walk(layer.layout)
+        if found then return order, found end
+      end
+    end
+  end
+end
+
+rex.action{
+  name = "swap_pane",
+  title = "Swap Pane with Previous/Next",
+  category = "Pane",
+  args = { offset = "integer" },
+  run = function(ctx, args)
+    if not (ctx.session_id and ctx.block_id) then return end
+    local order, i = tiled_order(ctx.session_id, ctx.block_id)
+    if not order or #order < 2 then return end
+    local j = (i - 1 + args.offset) % #order + 1
+    rex.session.swap_blocks{
+      session_id = ctx.session_id,
+      block_id = ctx.block_id,
+      other_block_id = order[j],
+    }
+  end,
+}
+rex.bind("ctrl+b>shift+[", "swap_pane", { offset = -1 }) -- cheat: swap pane with previous ({)
+rex.bind("ctrl+b>shift+]", "swap_pane", { offset = 1 })  -- cheat: swap pane with next (})
 -- Close the pane, or the whole tab when it's the tab's last pane.
 local function panes_in_tab(block_id)
   local view = rex.session.view{}
