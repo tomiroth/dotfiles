@@ -6,6 +6,6 @@
     "pi-questions": "^0.3.4",
     "pi-subagents": "^0.90.0",
     "pi-vim": "^0.16.0",
-    "pi-web-access": "^0.48.0"
+    "pi-web-access": "^0.49.0"
   }
 }
