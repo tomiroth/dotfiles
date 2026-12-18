@@ -488,13 +488,14 @@ async function confirmOutside(
 	description: string,
 	explanation: string,
 	targets: string[],
+	action = "modification",
 ): Promise<boolean> {
 	if (!ctx.hasUI) return false;
 
 	const dirs = [...new Set(targets.map((t) => suggestedDir(t)).filter((d): d is string => !!d))];
 	const options = [ALLOW_ONCE, ...dirs.map(alwaysLabel), ALLOW_OTHER, BLOCK];
 	const choice = await ctx.ui.select(
-		`Allow modification outside the workspace?\n\n${explanation}\n\n${description}\n\nWorkspace: ${ctx.cwd}`,
+		`Allow ${action} outside the workspace?\n\n${explanation}\n\n${description}\n\nWorkspace: ${ctx.cwd}`,
 		options,
 	);
 	if (!choice || choice === BLOCK) return false;
@@ -556,6 +557,21 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("tool_call", async (event, ctx) => {
+		if (isToolCallEventType("read", event)) {
+			const path = event.input.path;
+			if (isOutside(ctx.cwd, path)) {
+				const allowed = await confirmOutside(
+					ctx,
+					`read: ${path}`,
+					`This will read a file outside the workspace: ${path}`,
+					[expandPath(ctx.cwd, path)],
+					"reading",
+				);
+				if (!allowed) return { block: true, reason: `Read outside workspace blocked: ${path}` };
+			}
+			return;
+		}
+
 		if (isToolCallEventType("write", event) || isToolCallEventType("edit", event)) {
 			const path = event.input.path;
 			if (isOutside(ctx.cwd, path)) {
