@@ -1,6 +1,6 @@
 -- Yazi in a Rex pane above (see lua/tom/rex_yazi.lua):
 --   <leader>dd           browse from the current file / directory
---   <leader>dt           browse the nearest .tasks/ dir
+--   <leader>dt           browse the nearest .tasks/ dir (or edit its only file)
 --   Enter on a folder    in Neogit's status buffer (e.g. an untracked dir)
 -- Outside Rex nothing changes: <leader>dd stays netrw (:Ex) from remap.lua.
 local yazi = require("tom.rex_yazi")
@@ -13,6 +13,14 @@ vim.keymap.set("n", "<leader>dd", function() yazi.open() end,
 vim.keymap.set("n", "<leader>dt", function()
   local dir = vim.fs.find(".tasks", { upward = true, type = "directory", path = vim.fn.getcwd() })[1]
   if not dir then return vim.notify("no .tasks/ dir found", vim.log.levels.WARN) end
+  -- A single file and nothing else: skip yazi and edit it here.
+  local entries = {}
+  for name, type in vim.fs.dir(dir) do
+    if name ~= ".DS_Store" then entries[#entries + 1] = { name = name, type = type } end
+  end
+  if #entries == 1 and entries[1].type == "file" then
+    return vim.cmd.edit(vim.fn.fnameescape(vim.fs.joinpath(dir, entries[1].name)))
+  end
   yazi.open(dir)
 end, { silent = true, desc = "Yazi in .tasks/" })
 

@@ -7,5 +7,28 @@ on   = [ "g", "s" ]
 run  = '''shell --block 'du -sh %s; printf "\nPress Enter to return"; read _' '''
 desc = "Disk usage of hovered/selected"
 
+# T: open the highlighted (or selected) file in the right viewer by type.
+# %s = selected files; if none, fall back to %h (the highlighted file).
+# %%s escapes the % so yazi doesn't substitute it inside printf.
+[[mgr.prepend_keymap]]
+on   = "T"
+run  = '''shell --block --
+  open_one() {
+    f=$1
+    if printf "%%s" "$f" | grep -Eqi "\.(md|markdown|mdown|mkd|mkdn)$"; then
+      open -a Typora "$f"
+    elif printf "%%s" "$f" | grep -Eqi "\.(json|jsonl)$"; then
+      jless "$f"
+    fi
+  }
+  selected=(%s)
+  if [ ${#selected[@]} -gt 0 ]; then
+    for f in "${selected[@]}"; do open_one "$f"; done
+  else
+    open_one %h
+  fi
+'''
+desc = "Open highlighted file by type (md -> Typora, json -> jless)"
+
 [mgr]
 show_hidden = true
