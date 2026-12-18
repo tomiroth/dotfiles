@@ -78,14 +78,22 @@ require("conform").setup({
     json = { "prettier" },
     css = { "prettier" },
     scss = { "prettier" },
+    html = { "prettier" },
     templ = { "templ" },
   },
   -- Applies to Lua too: with no Lua formatter configured, conform falls back
   -- to lua_ls (set up above with 2-space indent) on every BufWritePre.
-  format_on_save = {
-    timeout_ms = 2000,
-    lsp_format = "fallback",
-  },
+  -- PHP is excluded so phpantom_lsp doesn't reformat files on save.
+  -- :ToggleConform / :FormatDisable gate autoformat via these flags.
+  format_on_save = function(bufnr)
+    if vim.g.disable_autoformat or vim.b[bufnr].disable_autoformat then
+      return
+    end
+    if vim.bo[bufnr].filetype == "php" then
+      return
+    end
+    return { timeout_ms = 2000, lsp_format = "fallback" }
+  end,
 })
 
 vim.api.nvim_create_autocmd('LspAttach', {

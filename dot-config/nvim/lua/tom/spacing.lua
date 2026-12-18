@@ -17,48 +17,44 @@ vim.api.nvim_create_autocmd("FileType", {
   callback = set_two_space_indent
 })
 
--- Prettier configuration
-vim.g['prettier#autoformat'] = 1
-vim.g['prettier#autoformat_config_present'] = 1
-
-local function find_local_prettier()
-  local node_modules = vim.fn.finddir('node_modules', vim.fn.expand('%:p:h') .. ';')
-  if node_modules ~= '' then
-    return node_modules .. '/.bin/prettier'
-  end
-  return 'prettier'
-end
-
--- state variable
-local prettier_enabled = true
-
--- augroup for Prettier
-local fmt_group = vim.api.nvim_create_augroup("fmt", { clear = true })
-
--- autocmd definition
-vim.api.nvim_create_autocmd("BufWritePre", {
-  group = fmt_group,
-  pattern = { "*.js", "*.jsx", "*.ts", "*.tsx", "*.json", "*.css", "*.scss", "*.html", "*.yaml", "*.yml" },
-  callback = function()
-    if prettier_enabled then
-      vim.g['prettier#exec_cmd_path'] = find_local_prettier()
-      vim.cmd("silent! Prettier")
-    end
-  end,
-})
-
--- toggle function
-function TogglePrettier()
-  prettier_enabled = not prettier_enabled
-  if prettier_enabled then
-    print("✅ Prettier formatting enabled")
+-- Format-on-save toggle for conform.nvim.
+-- conform's format_on_save (see after/plugin/lsp.lua) skips formatting when
+-- either of these flags is set.
+local function report_format_state(disabled, scope)
+  if disabled then
+    print("⛔ Format-on-save disabled" .. scope)
   else
-    print("⛔ Prettier formatting disabled")
+    print("✅ Format-on-save enabled" .. scope)
   end
 end
 
--- create a user command :TogglePrettier
-vim.api.nvim_create_user_command("TogglePrettier", TogglePrettier, {})
+vim.api.nvim_create_user_command("ToggleConform", function()
+  vim.g.disable_autoformat = not vim.g.disable_autoformat
+  vim.b.disable_autoformat = nil -- clear buffer overrides so the global state wins
+  report_format_state(vim.g.disable_autoformat, "")
+end, { desc = "Toggle conform.nvim format-on-save" })
+
+-- :FormatDisable! disables autoformat just for the current buffer.
+vim.api.nvim_create_user_command("FormatDisable", function(args)
+  if args.bang then
+    vim.b.disable_autoformat = true
+    report_format_state(true, " (this buffer)")
+  else
+    vim.g.disable_autoformat = true
+    report_format_state(true, "")
+  end
+end, { bang = true, desc = "Disable format-on-save (! for this buffer only)" })
+
+vim.api.nvim_create_user_command("FormatEnable", function()
+  vim.b.disable_autoformat = nil
+  vim.g.disable_autoformat = false
+  report_format_state(false, "")
+end, { desc = "Re-enable conform.nvim format-on-save" })
+
+-- Keep the old command name working for existing muscle memory.
+vim.api.nvim_create_user_command("TogglePrettier", function()
+  vim.cmd("ToggleConform")
+end, { desc = "Alias for :ToggleConform" })
 
 vim.api.nvim_create_autocmd("BufWritePre", {
   pattern = "*.rs",
